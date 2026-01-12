@@ -1,0 +1,255 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+}
+
+/* Le body et html restent transparents pour laisser voir le jeu */
+html, body {
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
+  background-color: transparent;
+  overflow: hidden;
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none; /* Laisse passer les clics si pas de menu */
+}
+
+/* Le root reste transparent pour laisser voir le jeu en arrière-plan */
+#root {
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
+  background-color: transparent;
+  overflow: hidden;
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+/* On réactive la souris uniquement sur le menu - les backgrounds Tailwind fonctionneront normalement */
+#root > div {
+  pointer-events: auto;
+}
+
+/* Styles du HUD - Minimaliste */
+#hud-container {
+  position: fixed;
+  top: 40px;
+  right: 20px;
+  z-index: 1000;
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+}
+
+#hud-container.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hud-content {
+  background-color: transparent;
+  border-radius: 0;
+  padding: 0;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.player-info-minimal {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.player-name-minimal {
+  color: rgba(255, 255, 255, 0.95);
+  font-size: 16px;
+  font-weight: 500;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  letter-spacing: 0.3px;
+}
+
+.player-job-minimal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 13px;
+  font-weight: 400;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.grade-image-minimal {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+}
+
+/* Animation d'entrée pour le HUD */
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+#hud-container:not(.hidden) .hud-content {
+    animation: fadeIn 0.4s ease-out;
+}
+
+/* Styles Radial Menu inspirés de bcs_radialmenu */
+@layer components {
+	.absolute-middle {
+		@apply absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2;
+	}
+
+	.radial-icon {
+		@apply absolute flex justify-center items-center transition-transform text-neutral-100 z-10 w-[80px] h-[80px] rounded-full text-4xl -translate-y-32;
+	}
+
+	.radial-active {
+		transform: translateY(-160px) !important;
+		@apply transition-transform cursor-pointer;
+	}
+    
+    .radial-active .icon-container {
+        @apply shadow-lg scale-110;
+    }
+}
+
+/* Animation d'entrée pour le menu radial */
+@keyframes radialEnter {
+    from {
+        opacity: 0;
+        transform: scale(0.8);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@keyframes radialExit {
+    from {
+        opacity: 1;
+        transform: scale(1);
+    }
+    to {
+        opacity: 0;
+        transform: scale(0.8);
+    }
+}
+
+.animate-radial-enter {
+    animation: radialEnter 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-radial-exit {
+    animation: radialExit 0.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Animation d'entrée pour la notification d'aide */
+@keyframes fade-in {
+    from {
+        opacity: 0;
+        transform: translateX(20px);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+.animate-fade-in {
+    animation: fade-in 0.3s ease-out forwards;
+}
+
+/* Animation d'entrée pour les menus (carte) */
+@keyframes menuCardEnter {
+    from {
+        opacity: 0;
+        transform: scale(0.95) translateY(10px);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+@keyframes menuCardExit {
+    from {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+    to {
+        opacity: 0;
+        transform: scale(0.95) translateY(10px);
+    }
+}
+
+.animate-menu-enter {
+    animation: menuCardEnter 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-menu-exit {
+    animation: menuCardExit 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Animation en cascade pour les items de liste */
+@keyframes listItemEnter {
+    from {
+        opacity: 0;
+        transform: translateX(-10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+.animate-list-item {
+    animation: listItemEnter 0.3s ease-out forwards;
+    opacity: 0; /* Commence invisible pour l'animation */
+}
+
+/* Scrollbar personnalisée */
+.custom-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+    width: 8px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+    border-radius: 10px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 10px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    transition: background 0.2s ease;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.35);
+    background-clip: padding-box;
+}
