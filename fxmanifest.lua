@@ -12,9 +12,7 @@ client_scripts {
     'client/vestiaires.lua',
     'client/garages.lua',
     'client/armureries.lua',
-    'client/interaction.lua',
-    'client/peds.lua',
-    'client/handcuff.lua'
+    'client/peds.lua'
 }
 
 server_script 'server/main.lua'

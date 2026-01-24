@@ -1,117 +1,203 @@
-import React, { useState, useEffect } from 'react';
-import { Shield, X, Check, User, Briefcase, Car, LogOut, UserX, Lock, Search, Users, ArrowRightCircle, ArrowLeftCircle, CreditCard, FileText } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Shield, X, Check, User, Briefcase, Car, LogOut, UserX, Lock, Users, ArrowRightCircle, ArrowLeftCircle, UserPlus, Building2, ArrowUp, ArrowDown, Trash2, Search, Settings, BarChart3 } from 'lucide-react';
 import HUD from './components/HUD';
+
+// Fonction helper pour GetParentResourceName (FiveM NUI)
+const GetParentResourceName = () => {
+  if (window.GetParentResourceName) {
+    return window.GetParentResourceName();
+  }
+  // Fallback si la fonction n'est pas disponible
+  return 'TSPD';
+};
 
 function App() {
   const [visible, setVisible] = useState(false);
-  const [radialVisible, setRadialVisible] = useState(false);
   const [menuType, setMenuType] = useState(null);
   const [data, setData] = useState({});
-  const [radialActions, setRadialActions] = useState([]);
-  const [radialColor, setRadialColor] = useState('#3b82f6');
-  const [hover, setHover] = useState(-1);
-  const [degree, setDegree] = useState(180);
-  const [isClosing, setIsClosing] = useState(false);
   const [isMenuClosing, setIsMenuClosing] = useState(false);
   // État pour le texte flottant 3D (World to Screen)
   const [floatingText, setFloatingText] = useState({ x: 0, y: 0, text: '', visible: false });
   // État pour la catégorie de véhicule sélectionnée
   const [selectedCategory, setSelectedCategory] = useState(null);
+  // État pour les animations de changement de grade
+  const [gradeAnimations, setGradeAnimations] = useState({});
+  // État pour la recherche dans le menu RH
+  const [searchQuery, setSearchQuery] = useState('');
+  // État pour le thème (dark/light)
+  const [theme, setTheme] = useState('dark');
+  // État pour le mode HUD (normal/compact)
+  const [hudMode, setHudMode] = useState('normal');
 
   const post = React.useCallback((endpoint, body = {}) => {
-    // Si c'est une fermeture, lancer l'animation
-    if (endpoint === 'closeRadialMenu') {
-        setIsClosing(true);
-        setTimeout(() => {
-            fetch(`https://${GetParentResourceName()}/${endpoint}`, {
-                method: 'POST',
-                body: JSON.stringify(body)
-            });
-            setRadialVisible(false);
-            setHover(-1);
-            setIsClosing(false);
-        }, 150); // Durée de l'animation de sortie
-        return;
-    }
-
-    // Pour les autres actions (executeAction), fermer aussi avec animation
-    if (endpoint === 'executeAction') {
-        setIsClosing(true);
-        fetch(`https://${GetParentResourceName()}/${endpoint}`, {
-            method: 'POST',
-            body: JSON.stringify(body)
-        });
-        setTimeout(() => {
-            setRadialVisible(false);
-            setHover(-1);
-            setIsClosing(false);
-        }, 150);
-        return;
-    }
-
     fetch(`https://${GetParentResourceName()}/${endpoint}`, {
       method: 'POST',
       body: JSON.stringify(body)
     });
     
-    // Fermeture du menu normal avec animation
-    setIsMenuClosing(true);
-    setTimeout(() => {
-        setVisible(false);
-        setIsMenuClosing(false);
-        setHover(-1);
-    }, 200);
+    // Ne JAMAIS fermer le menu admin, même pour les autres endpoints
+    // Ne pas fermer le menu pour les actions RH (promoteEmployee, demoteEmployee, fireEmployee) et admin
+    if (endpoint !== 'promoteEmployee' && endpoint !== 'demoteEmployee' && endpoint !== 'fireEmployee' && endpoint !== 'adminGetJobStats' && endpoint !== 'updateTheme') {
+      // Utiliser setMenuType avec callback pour obtenir la valeur actuelle (évite le problème de closure)
+      setMenuType(currentMenuType => {
+        console.log('[ADMIN MENU] post: vérification fermeture. endpoint:', endpoint, 'currentMenuType:', currentMenuType);
+        if (currentMenuType !== 'admin') {
+          // Fermeture du menu normal avec animation (sauf si c'est le menu admin)
+          setIsMenuClosing(true);
+          setTimeout(() => {
+              setVisible(false);
+              setIsMenuClosing(false);
+          }, 200);
+        } else {
+          console.log('[ADMIN MENU] Fermeture bloquée dans post (menu admin)');
+        }
+        return currentMenuType; // Ne pas changer le menuType
+      });
+    }
   }, []);
 
   useEffect(() => {
-    if (radialVisible) {
-        setDegree(180);
-        setHover(-1);
-    }
-  }, [radialVisible]);
-
-  const handleHover = (index) => {
-    if (radialActions.length === 0) return;
-    let nextDeg = (360 / radialActions.length) * index;
-    // Rotation simple : aligne le cutout (top) avec l'item (qui commence top)
-    setDegree(nextDeg); 
-    setHover(index);
-  };
-
-  useEffect(() => {
     const handleMessage = (event) => {
+      // Log tous les messages reçus pour debug (sauf ceux qui spamment)
+      if (event.data && event.data.action && event.data.action !== 'updateFloatingText' && event.data.action !== 'hideFloatingText') {
+        console.log('[ADMIN MENU] Message reçu:', event.data.action, 'menuType actuel:', menuType, 'visible:', visible);
+      }
+      
       if (event.data.action === "openMenu") {
-        setMenuType(event.data.type);
-        setData(event.data.data);
-        setVisible(true);
+        console.log('[ADMIN MENU] Action openMenu reçue. Type:', event.data.type);
+        console.log('[ADMIN MENU] Données complètes reçues:', JSON.stringify(event.data.data, null, 2));
+        // Réinitialiser l'état de fermeture avant d'ouvrir
         setIsMenuClosing(false);
-        setRadialVisible(false);
+        setMenuType(event.data.type);
+        // Pour le menu admin, s'assurer que les données sont bien préservées
+        const newData = event.data.data || {};
+        if (event.data.type === 'admin') {
+          console.log('[ADMIN MENU] Données admin à sauvegarder:', JSON.stringify(newData, null, 2));
+        }
+        setData(newData);
+        setVisible(true);
+        console.log('[ADMIN MENU] État mis à jour: visible=true, menuType=', event.data.type);
+        // Réinitialiser la recherche quand on ouvre le menu RH
+        if (event.data.type === 'rh') {
+          setSearchQuery('');
+        }
         // Réinitialiser la catégorie sélectionnée quand on ouvre le menu garage
         if (event.data.type === 'garage') {
           setSelectedCategory(null);
         }
-      } else if (event.data.action === "openRadialMenu") {
-        setRadialActions(event.data.actions || []);
-        setRadialColor(event.data.color || '#3b82f6');
-        setRadialVisible(true);
-        setVisible(false);
-        setHover(-1);
+        // Réinitialiser la recherche quand on ouvre le menu admin
+        if (event.data.type === 'admin') {
+          console.log('[ADMIN MENU] Ouverture du menu admin');
+          console.log('[ADMIN MENU] Données reçues:', event.data.data);
+          console.log('[ADMIN MENU] Type de données:', typeof event.data.data);
+          console.log('[ADMIN MENU] Stats présentes:', event.data.data?.stats ? 'Oui' : 'Non');
+          console.log('[ADMIN MENU] Jobs présents:', event.data.data?.jobs ? 'Oui' : 'Non');
+          if (event.data.data?.stats) {
+            console.log('[ADMIN MENU] Nombre de stats:', Object.keys(event.data.data.stats).length);
+            console.log('[ADMIN MENU] Stats complètes:', JSON.stringify(event.data.data.stats, null, 2));
+          }
+          if (event.data.data?.jobs) {
+            console.log('[ADMIN MENU] Nombre de jobs:', Object.keys(event.data.data.jobs).length);
+            console.log('[ADMIN MENU] Jobs complets:', JSON.stringify(event.data.data.jobs, null, 2));
+          }
+          setSearchQuery('');
+        }
+      } else if (event.data.action === "updateEmployees") {
+        // Mettre à jour uniquement les employés sans fermer/rouvrir le menu
+        // Ne pas toucher aux données si c'est le menu admin
+        if (menuType === 'rh') {
+          setData(prevData => {
+            console.log('[ADMIN MENU] updateEmployees - prevData:', prevData);
+            // Protection: ne pas modifier si c'est le menu admin
+            if (menuType === 'admin') {
+              console.log('[ADMIN MENU] updateEmployees bloqué pour menu admin');
+              return prevData;
+            }
+            
+            const prevEmployees = prevData.employees || [];
+            const newEmployees = event.data.employees || [];
+            const animations = {};
+            
+            // Détecter les changements de grade pour chaque employé
+            if (prevEmployees.length > 0 && newEmployees.length > 0) {
+              newEmployees.forEach(newEmp => {
+                // Comparer les IDs en les convertissant en nombres pour éviter les problèmes de type
+                const prevEmp = prevEmployees.find(emp => Number(emp.id) === Number(newEmp.id));
+                if (prevEmp) {
+                  // Vérifier si le grade a changé
+                  const prevGrade = Number(prevEmp.grade);
+                  const newGrade = Number(newEmp.grade);
+                  if (prevGrade !== newGrade) {
+                    // Grade a changé - détecter si c'est une promotion ou rétrogradation
+                    const direction = newGrade > prevGrade ? 'up' : 'down';
+                    animations[newEmp.id] = direction;
+                    
+                    // Faire disparaître l'animation après 2 secondes
+                    setTimeout(() => {
+                      setGradeAnimations(prev => {
+                        const updated = { ...prev };
+                        delete updated[newEmp.id];
+                        return updated;
+                      });
+                    }, 2000);
+                  }
+                }
+              });
+            }
+            
+            // Mettre à jour les animations immédiatement
+            if (Object.keys(animations).length > 0) {
+              setGradeAnimations(prev => {
+                // Fusionner avec les anciennes animations
+                const merged = { ...prev, ...animations };
+                return merged;
+              });
+            }
+            
+            // Retourner les nouvelles données immédiatement
+            return {
+              ...prevData,
+              employees: newEmployees,
+              jobName: event.data.jobName,
+              label: event.data.label,
+              color: event.data.color
+            };
+          });
+        }
+      } else if (event.data.action === "checkMenuType") {
+        // Répondre au client pour savoir si on peut fermer le menu
+        console.log('[ADMIN MENU] checkMenuType reçu. menuType actuel:', menuType);
+        if (menuType !== 'admin') {
+          // Si ce n'est pas le menu admin, on peut fermer
+          console.log('[ADMIN MENU] Fermeture autorisée (menuType:', menuType, ')');
+          fetch(`https://${GetParentResourceName()}/closeMenu`, { method: 'POST' });
+        } else {
+          console.log('[ADMIN MENU] ESC pressé mais menu admin - ne pas fermer');
+        }
       } else if (event.data.action === "hideUI" || event.data.action === "closeMenu") {
+        console.log('[ADMIN MENU] Fermeture du menu demandée. Action:', event.data.action);
+        console.log('[ADMIN MENU] menuType actuel:', menuType);
+        console.log('[ADMIN MENU] visible actuel:', visible);
+        
+        // Ne pas fermer le menu admin automatiquement
+        if (menuType === 'admin') {
+          console.log('[ADMIN MENU] Tentative de fermeture du menu admin bloquée');
+          return;
+        }
+        
         setIsMenuClosing(true);
         setTimeout(() => {
             setVisible(false);
             setIsMenuClosing(false);
-            setHover(-1);
+            // Ne pas vider les données si c'est le menu admin (protection)
+            setMenuType(currentMenuType => {
+              if (currentMenuType !== 'admin') {
+                setData({});
+                return null;
+              }
+              return currentMenuType; // Garder le menuType admin
+            });
         }, 200);
-      } else if (event.data.action === "closeRadialMenu") {
-        // Fermer uniquement le menu radial, pas le menu normal
-        // Déclencher l'animation de fermeture
-        setIsClosing(true);
-        setTimeout(() => {
-            setRadialVisible(false);
-            setHover(-1);
-            setIsClosing(false);
-        }, 150);
       } else if (event.data.action === "updateFloatingText") {
         setFloatingText({ x: event.data.x, y: event.data.y, text: event.data.text, visible: true });
       } else if (event.data.action === "hideFloatingText") {
@@ -120,21 +206,7 @@ function App() {
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, []);
-
-  // Gestion de la fermeture avec la touche X
-  useEffect(() => {
-    if (!radialVisible) return;
-
-    const handleKeyDown = (e) => {
-      if (e.key.toLowerCase() === 'x' && !isClosing) {
-        post('closeRadialMenu');
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [radialVisible, post]);
+  }, [menuType, visible]);
 
   const closeUI = () => {
     setIsMenuClosing(true);
@@ -145,26 +217,16 @@ function App() {
     }, 200);
   };
 
-  // Fonction pour obtenir l'icône du menu radial
-  const getRadialIcon = (iconName) => {
-    switch(iconName) {
-      case 'handcuff': return Lock;
-      case 'search': return Search;
-      case 'escort': return Users;
-      case 'put_in_vehicle': return ArrowRightCircle;
-      case 'out_the_vehicle': return ArrowLeftCircle;
-      case 'identity_card': return CreditCard;
-      case 'fine': return FileText;
-      case 'car': return Car;
-      default: return Shield;
-    }
-  };
-
-  // Calculs pour le menu radial supprimés car gérés par handleHover
-  // const radius = 150;
-  // const anglePerItem = radialActions.length > 0 ? (2 * Math.PI) / radialActions.length : 0;
-
   const accentColor = data.color || '#3b82f6';
+  
+  // Mémoriser les stats admin pour éviter les re-renders inutiles
+  const adminStats = useMemo(() => {
+    if (menuType === 'admin' && data.stats) {
+      console.log('[ADMIN MENU] useMemo - stats mémorisés:', Object.keys(data.stats).length, 'jobs');
+      return data.stats;
+    }
+    return null;
+  }, [menuType, data.stats]);
 
   // Fonction pour formater le texte FiveM (couleurs, etc.)
   const formatFiveMText = (text) => {
@@ -181,42 +243,13 @@ function App() {
     return { __html: formatted };
   };
 
-  // --- MATHS POUR LE MENU RADIAL SVG ---
-  function polarToCartesian(centerX, centerY, radius, angleInDegrees) {
-    var angleInRadians = (angleInDegrees - 90) * Math.PI / 180.0;
-    return {
-      x: centerX + (radius * Math.cos(angleInRadians)),
-      y: centerY + (radius * Math.sin(angleInRadians))
-    };
-  }
-
-  function describeArc(x, y, innerRadius, outerRadius, startAngle, endAngle) {
-      var start = polarToCartesian(x, y, outerRadius, endAngle);
-      var end = polarToCartesian(x, y, outerRadius, startAngle);
-      var start2 = polarToCartesian(x, y, innerRadius, endAngle);
-      var end2 = polarToCartesian(x, y, innerRadius, startAngle);
-
-      var largeArcFlag = endAngle - startAngle <= 180 ? "0" : "1";
-
-      var d = [
-          "M", start.x, start.y, 
-          "A", outerRadius, outerRadius, 0, largeArcFlag, 0, end.x, end.y,
-          "L", end2.x, end2.y,
-          "A", innerRadius, innerRadius, 0, largeArcFlag, 1, start2.x, start2.y,
-          "Z"
-      ].join(" ");
-
-      return d;
-  }
-  // -------------------------------------
-
   // Le HUD s'affiche toujours
   return (
     <>
       <HUD />
 
       {/* Texte flottant 3D (World to Screen) */}
-      {floatingText.visible && !visible && !radialVisible && (
+      {floatingText.visible && !visible && (
         <div 
             className="fixed z-40 pointer-events-none transform -translate-x-1/2 -translate-y-1/2"
             style={{ 
@@ -234,106 +267,15 @@ function App() {
             </div>
         </div>
       )}
-      
-      {/* Menu radial MODERNISÉ (Segmented) */}
-      {radialVisible && radialActions.length > 0 && (
-        <div className={`fixed inset-0 z-50 flex items-center justify-center ${isClosing ? 'animate-radial-exit' : 'animate-radial-enter'}`}>
-          <div className="relative w-[500px] h-[500px] flex justify-center items-center font-sans">
-            
-            <svg width="500" height="500" viewBox="0 0 500 500" className="absolute top-0 left-0 drop-shadow-2xl">
-                <defs>
-                    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-                        <feGaussianBlur stdDeviation="4" result="blur" />
-                        <feComposite in="SourceGraphic" in2="blur" operator="over" />
-                    </filter>
-                </defs>
-                {radialActions.map((action, index) => {
-                    const totalItems = radialActions.length;
-                    const gap = 4; // Espace entre les segments en degrés
-                    const anglePerItem = 360 / totalItems;
-                    const startAngle = (index * anglePerItem) + (gap / 2);
-                    const endAngle = ((index + 1) * anglePerItem) - (gap / 2);
-                    
-                    const isHovered = hover === index;
-                    
-                    // Rayons dynamiques pour l'animation
-                    const innerR = isHovered ? 85 : 90;
-                    const outerR = isHovered ? 175 : 170;
-
-                    return (
-                        <g 
-                            key={index} 
-                            onClick={() => post('executeAction', { action: action.action })}
-                            onMouseEnter={() => setHover(index)}
-                            onMouseLeave={() => setHover(-1)}
-                            className="cursor-pointer transition-all duration-300"
-                            style={{ transformOrigin: '250px 250px' }}
-                        >
-                            <path 
-                                d={describeArc(250, 250, innerR, outerR, startAngle, endAngle)} 
-                                fill={isHovered ? "rgba(37, 99, 235, 0.9)" : "rgba(24, 24, 27, 0.85)"}
-                                stroke={isHovered ? "white" : "rgba(255,255,255,0.1)"}
-                                strokeWidth={isHovered ? "2" : "1"}
-                                className="transition-all duration-200 ease-out"
-                                filter={isHovered ? "url(#glow)" : ""}
-                            />
-                        </g>
-                    );
-                })}
-            </svg>
-
-            {/* Icônes positionnées */}
-            {radialActions.map((action, index) => {
-                const IconComponent = getRadialIcon(action.icon);
-                const angle = (index * (360 / radialActions.length)) + (360 / radialActions.length / 2) - 90; // -90 pour commencer en haut
-                const radius = 130; // Distance du centre
-                const x = 250 + radius * Math.cos(angle * Math.PI / 180);
-                const y = 250 + radius * Math.sin(angle * Math.PI / 180);
-                
-                const isHovered = hover === index;
-
-                return (
-                    <div
-                        key={index}
-                        className={`absolute pointer-events-none transition-all duration-200 flex flex-col items-center justify-center gap-1
-                            ${isHovered ? 'scale-125 text-white z-20' : 'text-zinc-400 scale-100 z-10'}`}
-                        style={{ 
-                            left: x, 
-                            top: y, 
-                            transform: 'translate(-50%, -50%)',
-                            textShadow: isHovered ? '0 0 10px rgba(255,255,255,0.8)' : 'none'
-                        }}
-                    >
-                        <IconComponent size={isHovered ? 32 : 28} strokeWidth={isHovered ? 2.5 : 2} />
-                    </div>
-                );
-            })}
-
-            {/* Centre Hub */}
-            <div className="absolute w-[150px] h-[150px] rounded-full bg-zinc-900 border-4 border-zinc-800 shadow-[0_0_30px_rgba(0,0,0,0.5)] flex flex-col justify-center items-center z-30 pointer-events-none">
-                <div className="absolute inset-0 rounded-full border border-white/5"></div>
-                
-                {hover >= 0 ? (
-                    <div className="text-center animate-fade-in px-2">
-                        <span className="block text-blue-500 text-xs font-bold tracking-widest mb-1">ACTION</span>
-                        <span className="block text-white font-black text-lg uppercase leading-tight tracking-wide">
-                            {radialActions[hover]?.label}
-                        </span>
-                    </div>
-                ) : (
-                    <div className="text-center opacity-50">
-                        <Shield size={40} className="text-zinc-500 mb-1 mx-auto" />
-                        <span className="text-[10px] font-bold tracking-[0.2em] text-zinc-500">SYSTEM</span>
-                    </div>
-                )}
-            </div>
-
-          </div>
-        </div>
-      )}
     
       {/* Menu normal */}
-      {(visible || isMenuClosing) && (
+      {(visible || isMenuClosing) && (() => {
+        // Protection supplémentaire pour le menu admin
+        if (menuType === 'admin' && !visible && !isMenuClosing) {
+          console.log('[ADMIN MENU] ERREUR: Menu admin devrait être visible mais ne l\'est pas!');
+        }
+        return true;
+      })() && (
         // WRAPPER PLEIN ÉCRAN POUR CENTRER
         <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/20 transition-opacity duration-300 ${isMenuClosing ? 'opacity-0' : 'opacity-100'}`}>
       
@@ -355,11 +297,13 @@ function App() {
                 {menuType === 'garage' && <Car className="text-white" size={24} />}
                 {menuType === 'armurerie' && <Briefcase className="text-white" size={24} />}
                 {menuType === 'interaction' && <Shield className="text-white" size={24} />}
+                {menuType === 'rh' && <Building2 className="text-white" size={24} />}
+                {menuType === 'admin' && <Settings className="text-white" size={24} />}
              </div>
-             <div>
+             <div className="flex-1">
                <h3 className="text-xs font-bold uppercase tracking-widest text-zinc-400">{data.label}</h3>
                <h1 className="text-2xl font-black italic text-white tracking-tighter uppercase">
-                 {menuType === 'accueil' ? "Recrutement" : menuType === 'interaction' ? "Actions" : menuType}
+                 {menuType === 'accueil' ? "Recrutement" : menuType === 'interaction' ? "Actions" : menuType === 'rh' ? "Gestion RH" : menuType === 'admin' ? "Administration" : menuType}
                </h1>
              </div>
           </div>
@@ -397,18 +341,34 @@ function App() {
                   </div>
                 </>
               ) : (
-                // Si le joueur n'a pas le job, proposer de le rejoindre
+                // Si le joueur n'a pas le job
                 <div className="text-center py-4">
-                  <p className="text-zinc-400 mb-6 text-sm">
-                    En signant ce contrat, vous rejoignez les rangs officiels de la <span className="text-white font-bold">{data.label}</span>.
-                  </p>
-                  <button 
-                    onClick={() => post('confirmJob', { job: data.job })}
-                    className="w-full py-4 rounded-lg bg-white hover:bg-zinc-200 text-black font-black uppercase tracking-wider transition transform active:scale-95 flex items-center justify-center gap-2"
-                  >
-                    <span>Signer le contrat</span>
-                    <Check size={18} strokeWidth={3} />
-                  </button>
+                  {data.whitelisted ? (
+                    // Si whitelisted, afficher un message de recrutement sur concours/dossier
+                    <>
+                      <div className="mb-4 p-4 rounded-lg bg-zinc-800/50 border border-yellow-500/30">
+                        <Lock className="mx-auto mb-2 text-yellow-500" size={32} />
+                        <p className="text-yellow-400 font-bold mb-2">Recrutement sur concours / dossier</p>
+                        <p className="text-zinc-400 text-sm">
+                          Ce métier nécessite un recrutement spécifique. Contactez un recruteur ou un membre de la hiérarchie pour postuler.
+                        </p>
+                      </div>
+                    </>
+                  ) : (
+                    // Si non whitelisted, proposer de rejoindre le service
+                    <>
+                      <p className="text-zinc-400 mb-6 text-sm">
+                        Rejoignez les rangs officiels de la <span className="text-white font-bold">{data.label}</span>.
+                      </p>
+                      <button 
+                        onClick={() => post('confirmJob', { job: data.job })}
+                        className="w-full py-4 rounded-lg bg-white hover:bg-zinc-200 text-black font-black uppercase tracking-wider transition transform active:scale-95 flex items-center justify-center gap-2"
+                      >
+                        <span>Devenir {data.label}</span>
+                        <Check size={18} strokeWidth={3} />
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -438,17 +398,32 @@ function App() {
           {/* ARMURERIE (Liste simple) */}
           {menuType === 'armurerie' && (
             <div className="flex flex-col gap-2 max-h-[300px] overflow-y-auto pr-2 custom-scrollbar">
-               {Object.entries(data.packs || {}).map(([name, pack], index) => (
-                  <button 
-                    key={name} 
-                    onClick={() => post('giveWeaponPack', { weapons: pack })} 
-                    className="flex items-center justify-between p-4 rounded bg-zinc-800/50 hover:bg-zinc-800 border border-white/5 transition text-left group animate-list-item"
-                    style={{ animationDelay: `${index * 50}ms` }}
-                  >
-                    <span className="font-bold text-zinc-200 group-hover:text-white">{name}</span>
-                    <Briefcase size={16} className="text-zinc-500 group-hover:text-white"/>
-                  </button>
-               ))}
+               {(() => {
+                 console.log('[NUI DEBUG ARMURERIE] data.packs:', data.packs, 'data.jobName:', data.jobName);
+                 const packsEntries = Object.entries(data.packs || {});
+                 console.log('[NUI DEBUG ARMURERIE] packsEntries:', packsEntries);
+                 return packsEntries.map(([name, pack], index) => {
+                   const handleClick = () => {
+                     console.log('[NUI DEBUG CLICK] packName:', name, 'type:', typeof name, 'jobName:', data.jobName);
+                     if (!name || name === '') {
+                       console.error('[NUI ERROR] packName est vide!');
+                       return;
+                     }
+                     post('giveWeaponPack', { packName: String(name), jobName: data.jobName });
+                   };
+                   return (
+                     <button 
+                       key={name || index} 
+                       onClick={handleClick}
+                       className="flex items-center justify-between p-4 rounded bg-zinc-800/50 hover:bg-zinc-800 border border-white/5 transition text-left group animate-list-item"
+                       style={{ animationDelay: `${index * 50}ms` }}
+                     >
+                       <span className="font-bold text-zinc-200 group-hover:text-white">{name || 'Nom manquant'}</span>
+                       <Briefcase size={16} className="text-zinc-500 group-hover:text-white"/>
+                     </button>
+                   );
+                 });
+               })()}
             </div>
           )}
 
@@ -521,6 +496,218 @@ function App() {
             </div>
           )}
 
+          {/* GESTION RH */}
+          {menuType === 'rh' && (
+            <div className="flex flex-col gap-2">
+              {/* Barre de recherche */}
+              <div className="relative mb-2">
+                <Search size={16} className="absolute left-3 top-1/2 transform -translate-y-1/2 text-zinc-500" />
+                <input
+                  type="text"
+                  placeholder="Rechercher un employé..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2 rounded bg-zinc-900/50 border border-white/5 text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-white/20 transition"
+                />
+              </div>
+              
+              <div className="flex flex-col gap-2 max-h-[450px] overflow-y-auto pr-2 custom-scrollbar">
+                {(() => {
+                  // Filtrer les employés selon la recherche
+                  const filteredEmployees = data.employees && data.employees.length > 0
+                    ? data.employees.filter(employee => {
+                        if (!searchQuery.trim()) return true;
+                        const query = searchQuery.toLowerCase();
+                        return (
+                          employee.name.toLowerCase().includes(query) ||
+                          employee.gradeLabel.toLowerCase().includes(query) ||
+                          employee.grade.toString().includes(query) ||
+                          employee.id.toString().includes(query)
+                        );
+                      })
+                    : [];
+                  
+                  return filteredEmployees.length > 0 ? (
+                    filteredEmployees.map((employee, index) => {
+                      const isOnline = employee.online !== false; // Par défaut, considérer comme en ligne si non spécifié
+                      return (
+                        <div
+                          key={employee.id}
+                          className="flex items-center justify-between p-4 rounded bg-zinc-800/50 border border-white/5 animate-list-item"
+                          style={{ animationDelay: `${index * 50}ms` }}
+                        >
+                          <div className="flex items-center gap-3 flex-1">
+                            <div className="relative">
+                              <User size={20} className={isOnline ? "text-zinc-500" : "text-zinc-700"} />
+                              {!isOnline && (
+                                <div className="absolute -top-1 -right-1 w-2 h-2 bg-zinc-700 rounded-full border border-zinc-800" title="Hors ligne" />
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 flex-1 relative">
+                              {employee.gradeImage && (
+                                <div className="relative">
+                                  <img 
+                                    src={employee.gradeImage.startsWith('./') ? employee.gradeImage : `./${employee.gradeImage}`}
+                                    alt={employee.gradeLabel}
+                                    className={`w-8 h-8 object-contain transition-all duration-500 ${
+                                      gradeAnimations[employee.id] ? 'scale-110' : ''
+                                    }`}
+                                    onError={(e) => { e.target.style.display = 'none'; }}
+                                  />
+                                  {gradeAnimations[employee.id] && (
+                                    <div className={`absolute -top-6 left-1/2 transform -translate-x-1/2 animate-grade-change ${
+                                      gradeAnimations[employee.id] === 'up' ? 'text-green-400' : 'text-yellow-400'
+                                    }`}>
+                                      {gradeAnimations[employee.id] === 'up' ? (
+                                        <ArrowUp size={16} className="drop-shadow-lg" />
+                                      ) : (
+                                        <ArrowDown size={16} className="drop-shadow-lg" />
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                              <div className="flex-1 relative">
+                                <div className="flex items-center gap-2">
+                                  <span className={`block font-bold transition-all duration-500 ${
+                                    gradeAnimations[employee.id] 
+                                      ? gradeAnimations[employee.id] === 'up' ? 'text-green-400' : 'text-yellow-400'
+                                      : isOnline ? 'text-zinc-200' : 'text-zinc-500'
+                                  }`}>{employee.name}</span>
+                                  {!isOnline && (
+                                    <span className="text-xs text-zinc-600 italic">(Hors ligne)</span>
+                                  )}
+                                </div>
+                                <div className="relative inline-block">
+                                  <span className={`text-xs transition-all duration-500 ${
+                                    gradeAnimations[employee.id] 
+                                      ? gradeAnimations[employee.id] === 'up' ? 'text-green-500' : 'text-yellow-500'
+                                      : 'text-zinc-500'
+                                  } ${
+                                    gradeAnimations[employee.id] ? 'animate-grade-text' : ''
+                                  }`}>
+                                    {employee.gradeLabel} (Grade {employee.grade})
+                                  </span>
+                                  {gradeAnimations[employee.id] && (
+                                    <span className={`absolute -right-6 top-0 text-xs font-bold animate-grade-change ${
+                                      gradeAnimations[employee.id] === 'up' ? 'text-green-400' : 'text-yellow-400'
+                                    }`}>
+                                      {gradeAnimations[employee.id] === 'up' ? '+' : '-'}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                          {isOnline && (
+                            <div className="flex items-center gap-2">
+                              <button
+                                onClick={() => post('promoteEmployee', { targetId: employee.id, jobName: data.jobName })}
+                                className="p-2 rounded bg-green-600/20 hover:bg-green-600/30 border border-green-500/30 transition"
+                                title="Promouvoir"
+                              >
+                                <ArrowUp size={16} className="text-green-400"/>
+                              </button>
+                              <button
+                                onClick={() => post('demoteEmployee', { targetId: employee.id, jobName: data.jobName })}
+                                className="p-2 rounded bg-yellow-600/20 hover:bg-yellow-600/30 border border-yellow-500/30 transition"
+                                title="Rétrograder"
+                              >
+                                <ArrowDown size={16} className="text-yellow-400"/>
+                              </button>
+                              <button
+                                onClick={() => post('fireEmployee', { targetId: employee.id, jobName: data.jobName })}
+                                className="p-2 rounded bg-red-600/20 hover:bg-red-600/30 border border-red-500/30 transition"
+                                title="Licencier"
+                              >
+                                <Trash2 size={16} className="text-red-400"/>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  ) : searchQuery.trim() ? (
+                    <div className="text-center py-8">
+                      <Search size={48} className="mx-auto mb-4 text-zinc-600"/>
+                      <p className="text-zinc-400">Aucun employé trouvé pour "{searchQuery}"</p>
+                    </div>
+                  ) : (
+                    <div className="text-center py-8">
+                      <Users size={48} className="mx-auto mb-4 text-zinc-600"/>
+                      <p className="text-zinc-400">Aucun employé connecté</p>
+                    </div>
+                  );
+                })()}
+              </div>
+              
+              {/* Compteur d'employés */}
+              {data.employees && data.employees.length > 0 && (
+                <div className="mt-2 text-xs text-zinc-500 text-center">
+                  {searchQuery.trim() 
+                    ? `${data.employees.filter(e => {
+                        const q = searchQuery.toLowerCase();
+                        return e.name.toLowerCase().includes(q) || 
+                               e.gradeLabel.toLowerCase().includes(q) || 
+                               e.grade.toString().includes(q) || 
+                               e.id.toString().includes(q);
+                      }).length} sur ${data.employees.length} employé(s)`
+                    : `${data.employees.length} employé(s) connecté(s)`
+                  }
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* MENU ADMIN */}
+          {menuType === 'admin' && (
+            <div className="flex flex-col gap-4">
+              {/* Statistiques - Toujours afficher même si pas de joueurs */}
+              {(() => {
+                // Utiliser les stats mémorisées ou les stats actuelles
+                const stats = adminStats || data.stats;
+                const hasStats = stats && typeof stats === 'object' && !Array.isArray(stats) && Object.keys(stats).length > 0;
+                
+                console.log('[ADMIN MENU RENDER] Rendu. adminStats:', adminStats, 'data.stats:', data.stats, 'stats finales:', stats);
+                console.log('[ADMIN MENU RENDER] hasStats:', hasStats);
+                
+                return hasStats ? (
+                  <div className="grid grid-cols-2 gap-2 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
+                    {Object.entries(stats).map(([jobName, jobStats]) => (
+                      <div key={jobName} className="p-4 rounded bg-zinc-800/50 border border-white/5 animate-list-item">
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="font-bold text-zinc-200">{jobStats.label || jobName}</span>
+                          <BarChart3 size={16} className="text-zinc-500" />
+                        </div>
+                        <div className="space-y-1 text-xs">
+                          <div className="flex justify-between">
+                            <span className="text-zinc-400">En ligne:</span>
+                            <span className="text-green-400 font-bold">{jobStats.online !== undefined ? jobStats.online : 0}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-zinc-400">Hors ligne:</span>
+                            <span className="text-zinc-500 font-bold">{jobStats.offline !== undefined ? jobStats.offline : 0}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-zinc-400">Total:</span>
+                            <span className="text-zinc-200 font-bold">{jobStats.total !== undefined ? jobStats.total : 0}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-8">
+                    <BarChart3 size={48} className="mx-auto mb-4 text-zinc-600"/>
+                    <p className="text-zinc-400">Chargement des statistiques...</p>
+                    <p className="text-xs text-zinc-600 mt-2">
+                      Debug: adminStats = {adminStats ? 'présent' : 'absent'} | data.stats = {data.stats ? 'présent' : 'absent'} | Type: {typeof stats} | Clés: {stats ? Object.keys(stats).length : 0}
+                    </p>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
 
         </div>
         </div>

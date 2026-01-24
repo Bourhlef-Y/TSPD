@@ -1,24 +1,41 @@
+-- Callback NUI pour demander un véhicule (SÉCURISÉ - validation serveur)
 RegisterNUICallback('spawnVehicle', function(data, cb)
     SetNuiFocus(false, false)
     isMenuOpen = false
-    
-    local jobName = PlayerData.job.name
-    if not Config.Jobs[jobName] or not Config.Jobs[jobName].garage or not Config.Jobs[jobName].garage.spawn then
-        ESX.ShowNotification("~r~Aucun garage configuré pour ce job")
+
+    local vehicleModel = data.model or ""
+    local jobName = PlayerData.job and PlayerData.job.name or ""
+
+    if vehicleModel == "" or jobName == "" then
+        ESX.ShowNotification("~r~Erreur: données invalides")
         cb('ok')
         return
     end
-    
-    local model = GetHashKey(data.model)
-    local garageConfig = Config.Jobs[jobName].garage
-    local spawn = garageConfig.spawnPoint or garageConfig.spawn
-    
-    -- Spawn le véhicule et téléporter le joueur dedans
-    ESX.Game.SpawnVehicle(model, vector3(spawn.x, spawn.y, spawn.z), spawn.w or 0.0, function(vehicle)
-        TaskWarpPedIntoVehicle(PlayerPedId(), vehicle, -1)
-        SetVehicleHasBeenOwnedByPlayer(vehicle, true)
-        ESX.ShowNotification("~g~Véhicule sorti")
-    end)
-    
+
+    -- Envoyer la demande au serveur pour validation
+    -- Le serveur vérifiera le job et si le véhicule est autorisé
+    TriggerServerEvent('myJobSystem:requestVehicleSpawn', vehicleModel, jobName)
     cb('ok')
+end)
+
+-- Handler pour recevoir la confirmation de spawn du serveur
+RegisterNetEvent('myJobSystem:spawnVehicleConfirmed')
+AddEventHandler('myJobSystem:spawnVehicleConfirmed', function(vehicleModel, spawnPoint)
+    if not vehicleModel or not spawnPoint then
+        ESX.ShowNotification("~r~Erreur lors du spawn du véhicule")
+        return
+    end
+
+    local model = GetHashKey(vehicleModel)
+
+    -- Spawn le véhicule et téléporter le joueur dedans
+    ESX.Game.SpawnVehicle(model, vector3(spawnPoint.x, spawnPoint.y, spawnPoint.z), spawnPoint.w or 0.0, function(vehicle)
+        if vehicle and vehicle ~= 0 then
+            TaskWarpPedIntoVehicle(PlayerPedId(), vehicle, -1)
+            SetVehicleHasBeenOwnedByPlayer(vehicle, true)
+            ESX.ShowNotification("~g~Véhicule sorti")
+        else
+            ESX.ShowNotification("~r~Erreur lors du spawn du véhicule")
+        end
+    end)
 end)

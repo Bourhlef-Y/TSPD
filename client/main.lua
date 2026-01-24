@@ -7,8 +7,9 @@ AddEventHandler('hud:updatePlayerInfo', function(playerId, playerName, job, grad
     if gradeImage then
         print(string.format("^2[HUD Client]^7 Image de grade reçue: %s (Grade: %s - %d)", gradeImage, grade, gradeNum))
     else
-        print(string.format("^3[HUD Client]^7 Aucune image de grade pour le grade %d (Grade: %s)", gradeNum, grade))
+        print(string.format("^3[HUD Client]^7 Aucune image de grade pour le grade %d (Grade: %s) - Réinitialisation", gradeNum, grade))
     end
+    -- Toujours envoyer gradeImage (même si nil) pour que le HUD puisse réinitialiser l'image
     SendNUIMessage({
         type = "updateAll",
         playerId = playerId,
@@ -16,7 +17,7 @@ AddEventHandler('hud:updatePlayerInfo', function(playerId, playerName, job, grad
         job = job or "Sans emploi",
         grade = grade or "",
         gradeNum = gradeNum or 0,
-        gradeImage = gradeImage or nil,
+        gradeImage = gradeImage, -- Envoyer nil explicitement si pas d'image (sera converti en null par JSON)
         show = true
     })
 end)
@@ -131,18 +132,27 @@ AddEventHandler('esx:setJob', function(job)
                 end
             end
             
-            -- Récupérer l'image du grade si configurée
+            -- Récupérer l'image du grade si configurée (toujours vérifier pour réinitialiser si pas d'image)
             if Config.Jobs[job.name] and Config.Jobs[job.name].gradeImages then
                 gradeImage = Config.Jobs[job.name].gradeImages[gradeNum]
                 if gradeImage then
                     print(string.format("^2[HUD Client]^7 Image de grade trouvée: %s (Grade: %s - %d)", gradeImage, grade, gradeNum))
                 else
-                    print(string.format("^3[HUD Client]^7 Aucune image de grade configurée pour le grade %d", gradeNum))
+                    print(string.format("^3[HUD Client]^7 Aucune image de grade configurée pour %s grade %d", job.name, gradeNum))
+                    gradeImage = nil -- S'assurer que c'est nil et pas undefined
                 end
+            else
+                -- Si le job n'a pas de gradeImages configuré, s'assurer que gradeImage est nil
+                gradeImage = nil
+                print(string.format("^3[HUD Client]^7 Job %s n'a pas de gradeImages configuré", job.name))
             end
+        else
+            -- Si pas de job, s'assurer que gradeImage est nil
+            gradeImage = nil
         end
         
-        -- Envoyer les informations au HUD
+        -- Toujours envoyer gradeImage (même si nil) pour réinitialiser l'image dans le HUD
+        -- Important: envoyer gradeImage explicitement même si nil pour forcer la réinitialisation
         SendNUIMessage({
             type = "updateAll",
             playerId = playerId,
@@ -150,7 +160,7 @@ AddEventHandler('esx:setJob', function(job)
             job = jobLabel,
             grade = grade,
             gradeNum = gradeNum,
-            gradeImage = gradeImage or nil,
+            gradeImage = gradeImage, -- Envoyer nil explicitement si pas d'image (sera converti en null par JSON)
             show = true
         })
     end)
@@ -169,46 +179,74 @@ end)
 
 isMenuOpen = false -- Variable globale pour savoir si un menu est ouvert
 
--- Mode Debug : Affiche les markers pour tous les points configurés
+-- Mode Debug : Affiche les markers pour tous les points configurés (OPTIMISÉ)
 Citizen.CreateThread(function()
     while true do
+        local sleep = 500 -- Par défaut, vérifier toutes les 500ms
+
         if Config.Debug then
             local playerPed = PlayerPedId()
             local playerCoords = GetEntityCoords(playerPed)
-            
+            local isNearAnyPoint = false
+
             for jobName, data in pairs(Config.Jobs) do
-                -- Marker Accueil (Bleu)
-                DrawMarker(1, data.accueil.x, data.accueil.y, data.accueil.z - 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0, 100, 255, 200, false, true, 2, false, nil, nil, false)
-                DrawMarker(21, data.accueil.x, data.accueil.y, data.accueil.z + 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0, 100, 255, 200, false, true, 2, false, nil, nil, false)
-                if #(playerCoords - data.accueil) < 20.0 then
-                    DrawText3D(data.accueil.x, data.accueil.y, data.accueil.z + 2.0, "~b~ACCUEIL~s~\n" .. data.label .. "\n~y~" .. jobName .. "~s~")
-                end
-                
-                -- Marker Vestiaire (Vert)
-                DrawMarker(1, data.vestiaire.x, data.vestiaire.y, data.vestiaire.z - 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0, 255, 0, 200, false, true, 2, false, nil, nil, false)
-                DrawMarker(21, data.vestiaire.x, data.vestiaire.y, data.vestiaire.z + 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0, 255, 0, 200, false, true, 2, false, nil, nil, false)
-                if #(playerCoords - data.vestiaire) < 20.0 then
-                    DrawText3D(data.vestiaire.x, data.vestiaire.y, data.vestiaire.z + 2.0, "~g~VESTIAIRE~s~\n" .. data.label .. "\n~y~" .. jobName .. "~s~")
-                end
-                
-                -- Marker Armurerie (Orange)
-                DrawMarker(1, data.armurerie.x, data.armurerie.y, data.armurerie.z - 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 255, 165, 0, 200, false, true, 2, false, nil, nil, false)
-                DrawMarker(21, data.armurerie.x, data.armurerie.y, data.armurerie.z + 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 255, 165, 0, 200, false, true, 2, false, nil, nil, false)
-                if #(playerCoords - data.armurerie) < 20.0 then
-                    DrawText3D(data.armurerie.x, data.armurerie.y, data.armurerie.z + 2.0, "~o~ARMURERIE~s~\n" .. data.label .. "\n~y~" .. jobName .. "~s~")
-                end
-                
-                -- Marker Garage (Jaune)
-                if data.garage and data.garage.spawn then
-                    DrawMarker(1, data.garage.spawn.x, data.garage.spawn.y, data.garage.spawn.z - 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 255, 255, 0, 200, false, true, 2, false, nil, nil, false)
-                    DrawMarker(36, data.garage.spawn.x, data.garage.spawn.y, data.garage.spawn.z, 0.0, 0.0, data.garage.spawn.w or 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 255, 255, 0, 200, false, true, 2, false, nil, nil, false)
-                    if #(playerCoords - vector3(data.garage.spawn.x, data.garage.spawn.y, data.garage.spawn.z)) < 20.0 then
-                        DrawText3D(data.garage.spawn.x, data.garage.spawn.y, data.garage.spawn.z + 2.0, "~y~GARAGE~s~\n" .. data.label .. "\n~y~" .. jobName .. "~s~")
+                -- Vérifier d'abord si le joueur est proche (distance de 100m) avant de dessiner
+                local distAccueil = #(playerCoords - data.accueil)
+                local distVestiaire = #(playerCoords - data.vestiaire)
+                local distArmurerie = #(playerCoords - data.armurerie)
+
+                if distAccueil < 100.0 or distVestiaire < 100.0 or distArmurerie < 100.0 then
+                    isNearAnyPoint = true
+
+                    -- Marker Accueil (Bleu) - seulement si proche
+                    if distAccueil < 50.0 then
+                        DrawMarker(1, data.accueil.x, data.accueil.y, data.accueil.z - 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0, 100, 255, 200, false, true, 2, false, nil, nil, false)
+                        DrawMarker(21, data.accueil.x, data.accueil.y, data.accueil.z + 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0, 100, 255, 200, false, true, 2, false, nil, nil, false)
+                        if distAccueil < 20.0 then
+                            DrawText3D(data.accueil.x, data.accueil.y, data.accueil.z + 2.0, "~b~ACCUEIL~s~\n" .. data.label .. "\n~y~" .. jobName .. "~s~")
+                        end
+                    end
+
+                    -- Marker Vestiaire (Vert) - seulement si proche
+                    if distVestiaire < 50.0 then
+                        DrawMarker(1, data.vestiaire.x, data.vestiaire.y, data.vestiaire.z - 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0, 255, 0, 200, false, true, 2, false, nil, nil, false)
+                        DrawMarker(21, data.vestiaire.x, data.vestiaire.y, data.vestiaire.z + 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0, 255, 0, 200, false, true, 2, false, nil, nil, false)
+                        if distVestiaire < 20.0 then
+                            DrawText3D(data.vestiaire.x, data.vestiaire.y, data.vestiaire.z + 2.0, "~g~VESTIAIRE~s~\n" .. data.label .. "\n~y~" .. jobName .. "~s~")
+                        end
+                    end
+
+                    -- Marker Armurerie (Orange) - seulement si proche
+                    if distArmurerie < 50.0 then
+                        DrawMarker(1, data.armurerie.x, data.armurerie.y, data.armurerie.z - 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 255, 165, 0, 200, false, true, 2, false, nil, nil, false)
+                        DrawMarker(21, data.armurerie.x, data.armurerie.y, data.armurerie.z + 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 255, 165, 0, 200, false, true, 2, false, nil, nil, false)
+                        if distArmurerie < 20.0 then
+                            DrawText3D(data.armurerie.x, data.armurerie.y, data.armurerie.z + 2.0, "~o~ARMURERIE~s~\n" .. data.label .. "\n~y~" .. jobName .. "~s~")
+                        end
+                    end
+
+                    -- Marker Garage (Jaune) - seulement si proche
+                    if data.garage and data.garage.spawn then
+                        local garageCoords = vector3(data.garage.spawn.x, data.garage.spawn.y, data.garage.spawn.z)
+                        local distGarage = #(playerCoords - garageCoords)
+                        if distGarage < 50.0 then
+                            DrawMarker(1, data.garage.spawn.x, data.garage.spawn.y, data.garage.spawn.z - 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 255, 255, 0, 200, false, true, 2, false, nil, nil, false)
+                            DrawMarker(36, data.garage.spawn.x, data.garage.spawn.y, data.garage.spawn.z, 0.0, 0.0, data.garage.spawn.w or 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 255, 255, 0, 200, false, true, 2, false, nil, nil, false)
+                            if distGarage < 20.0 then
+                                DrawText3D(data.garage.spawn.x, data.garage.spawn.y, data.garage.spawn.z + 2.0, "~y~GARAGE~s~\n" .. data.label .. "\n~y~" .. jobName .. "~s~")
+                            end
+                        end
                     end
                 end
             end
+
+            -- Si proche d'un point, dessiner plus souvent pour une animation fluide
+            if isNearAnyPoint then
+                sleep = 0
+            end
         end
-        Citizen.Wait(0)
+
+        Citizen.Wait(sleep)
     end
 end)
 
@@ -258,7 +296,8 @@ Citizen.CreateThread(function()
                     
                     if onScreen then
                         local text = ""
-                        if (PlayerData.job and PlayerData.job.name == jobName) or IsPlayerStaff() then
+                        local currentJob = PlayerData.job and PlayerData.job.name or nil
+                        if currentJob and currentJob == jobName and currentJob ~= 'unemployed' then
                             text = "Options"
                         else
                             text = "Rejoindre"
@@ -275,8 +314,11 @@ Citizen.CreateThread(function()
                     end
                     
                     if IsControlJustReleased(0, 38) then
-                        local hasJob = (PlayerData.job and PlayerData.job.name == jobName) or IsPlayerStaff()
-                        OpenMenu('accueil', {job = jobName, label = data.label, color = data.color, hasJob = hasJob})
+                        -- hasJob = true si le joueur a déjà ce job spécifique (pas unemployed, pas autre job)
+                        local currentJob = PlayerData.job and PlayerData.job.name or nil
+                        local hasJob = (currentJob and currentJob == jobName and currentJob ~= 'unemployed') or false
+                        local whitelisted = data.whitelisted or false
+                        OpenMenu('accueil', {job = jobName, label = data.label, color = data.color, hasJob = hasJob, whitelisted = whitelisted})
                     end
                 end
 
@@ -384,7 +426,7 @@ Citizen.CreateThread(function()
                                     end
                                 end
                             end
-                            OpenMenu('armurerie', {label = data.label, color = data.color, packs = packsTable})
+                            OpenMenu('armurerie', {label = data.label, color = data.color, packs = packsTable, jobName = jobName})
                         end
                     end
                     
@@ -445,6 +487,29 @@ Citizen.CreateThread(function()
                         end
                     end
                 end
+                
+                -- POINT GESTION RH (système par défaut si ox_target désactivé)
+                if not (Config.UseOxTarget and IsOxTargetAvailable()) and data.bossPoint and CanManageEmployees(jobName) then
+                    if #(coords - data.bossPoint) < Config.DrawDistance then
+                        sleep = 0
+                        local onScreen, screenX, screenY = GetScreenCoordFromWorldCoord(data.bossPoint.x, data.bossPoint.y, data.bossPoint.z + 1.0)
+                        
+                        if onScreen then
+                            SendNUIMessage({
+                                action = "updateFloatingText",
+                                x = screenX,
+                                y = screenY,
+                                text = "Gestion Entreprise"
+                            })
+                            isFloatingTextVisible = true
+                            found = true
+                        end
+                        
+                        if IsControlJustReleased(0, 38) then
+                            TriggerServerEvent('myJobSystem:getEmployees', jobName)
+                        end
+                    end
+                end
             end
         end
 
@@ -474,11 +539,15 @@ function SetupOxTargetZones()
                     label = 'Accueil',
                     icon = 'fa-solid fa-building',
                     onSelect = function()
-                        local hasJob = (PlayerData.job and PlayerData.job.name == jobName) or IsPlayerStaff()
-                        OpenMenu('accueil', {job = jobName, label = data.label, color = data.color, hasJob = hasJob})
+                        -- hasJob = true si le joueur a déjà ce job spécifique (pas unemployed, pas autre job)
+                        local currentJob = PlayerData.job and PlayerData.job.name or nil
+                        local hasJob = (currentJob and currentJob == jobName and currentJob ~= 'unemployed') or false
+                        local whitelisted = data.whitelisted or false
+                        OpenMenu('accueil', {job = jobName, label = data.label, color = data.color, hasJob = hasJob, whitelisted = whitelisted})
                     end,
                     canInteract = function()
-                        return not isMenuOpen and ((PlayerData.job and PlayerData.job.name == jobName) or IsPlayerStaff())
+                        -- L'accueil est accessible à tous (civil, membre du job, staff)
+                        return not isMenuOpen
                     end
                 }
             }
@@ -614,6 +683,29 @@ function SetupOxTargetZones()
         
         -- Zone Garage - Ranger véhicule (N'utilise PAS ox_target, utilise le système par défaut)
         -- Le point de suppression utilise toujours le système par défaut (distance + E)
+        
+        -- Zone Gestion RH (pour les grades >= bossGrade)
+        if data.bossPoint then
+            exports.ox_target:addSphereZone({
+                coords = data.bossPoint,
+                radius = Config.DrawDistance,
+                debug = Config.Debug,
+                options = {
+                    {
+                        name = 'boss_' .. jobName,
+                        label = 'Gestion Entreprise',
+                        icon = 'fa-solid fa-building',
+                        onSelect = function()
+                            -- Demander la liste des employés au serveur
+                            TriggerServerEvent('myJobSystem:getEmployees', jobName)
+                        end,
+                        canInteract = function()
+                            return not isMenuOpen and CanManageEmployees(jobName)
+                        end
+                    }
+                }
+            })
+        end
     end
     
     print("^2[TSPD]^7 Zones ox_target créées")
@@ -622,8 +714,43 @@ end
 function OpenMenu(type, data)
     isMenuOpen = true -- On bloque le texte
     print("^2[DEBUG]^7 Ouverture du menu : " .. type)
+    
+    -- Si c'est le menu armurerie, stocker les packs pour le fallback
+    if type == 'armurerie' and data.packs then
+        TriggerEvent('myJobSystem:storeArmureriePacks', data.packs)
+    end
+    
+    -- Si c'est le menu admin, s'assurer que le focus NUI est bien activé
+    if type == 'admin' then
+        print("^2[ADMIN MENU CLIENT]^7 Ouverture du menu admin, activation du focus NUI")
+        print("^2[ADMIN MENU CLIENT]^7 Données envoyées au NUI:", json.encode(data))
+    end
+    
     SetNuiFocus(true, true)
     SendNUIMessage({ action = "openMenu", type = type, data = data })
+    
+    -- Vérifier que le focus est bien activé après un court délai (pour le menu admin)
+    if type == 'admin' then
+        Citizen.SetTimeout(100, function()
+            if isMenuOpen then
+                print("^2[ADMIN MENU CLIENT]^7 Vérification: isMenuOpen=" .. tostring(isMenuOpen))
+            else
+                print("^1[ADMIN MENU CLIENT]^7 ERREUR: isMenuOpen est false après l'ouverture!")
+            end
+        end)
+        
+        -- Vérifier périodiquement que le menu est toujours ouvert (pour debug)
+        Citizen.CreateThread(function()
+            local checkCount = 0
+            while isMenuOpen and type == 'admin' do
+                Citizen.Wait(1000)
+                checkCount = checkCount + 1
+                if checkCount <= 5 then -- Log seulement les 5 premières secondes
+                    print("^2[ADMIN MENU CLIENT]^7 Menu admin toujours ouvert (check #" .. checkCount .. ")")
+                end
+            end
+        end)
+    end
 end
 
 -- CALLBACKS NUI
@@ -649,6 +776,12 @@ RegisterNUICallback('confirmCivil', function(data, cb)
     -- Changer le job côté serveur
     TriggerServerEvent('myJobSystem:setCivil')
     
+    -- Attendre que ESX mette à jour le job avant de mettre à jour PlayerData
+    Citizen.SetTimeout(500, function()
+        PlayerData = ESX.GetPlayerData()
+        print("^2[TSPD]^7 PlayerData mis à jour après retour en civil. Job: " .. (PlayerData.job and PlayerData.job.name or "nil"))
+    end)
+    
     ESX.ShowNotification("~y~Vous êtes maintenant en civil")
     
     cb('ok')
@@ -658,4 +791,142 @@ RegisterNUICallback('closeMenu', function(data, cb)
     SetNuiFocus(false, false)
     isMenuOpen = false
     cb('ok')
+end)
+
+-- Callback pour mettre à jour le thème et le mode HUD
+RegisterNUICallback('updateTheme', function(data, cb)
+    -- Sauvegarder les préférences (optionnel - peut être stocké dans la base de données)
+    if data.theme then
+        -- Envoyer au HUD
+        SendNUIMessage({
+            type = "updateAll",
+            theme = data.theme,
+            hudMode = data.hudMode
+        })
+    end
+    cb('ok')
+end)
+
+-- Event pour recevoir la liste des employés du serveur
+RegisterNetEvent('myJobSystem:receiveEmployees')
+AddEventHandler('myJobSystem:receiveEmployees', function(employees, jobName, jobLabel, jobColor)
+    -- Si le menu RH est déjà ouvert, on met juste à jour les employés
+    -- Sinon on ouvre le menu normalement
+    if isMenuOpen then
+        -- Forcer la mise à jour en envoyant le message même si le menu est ouvert
+        -- Utiliser Citizen.Wait(0) pour s'assurer que NUI reçoit bien le message
+        Citizen.CreateThread(function()
+            Citizen.Wait(0)
+            SendNUIMessage({
+                action = "updateEmployees",
+                employees = employees,
+                jobName = jobName,
+                label = jobLabel,
+                color = jobColor
+            })
+        end)
+    else
+        OpenMenu('rh', {
+            employees = employees,
+            jobName = jobName,
+            label = jobLabel,
+            color = jobColor
+        })
+    end
+end)
+
+
+-- Callbacks NUI pour la gestion RH
+RegisterNUICallback('promoteEmployee', function(data, cb)
+    local targetIdNum = tonumber(data.targetId)
+    if targetIdNum then
+        TriggerServerEvent('myJobSystem:promoteEmployee', targetIdNum, data.jobName)
+    else
+        print("^1[ERREUR TSPD]^7 ID invalide lors de la promotion: " .. tostring(data.targetId))
+        ESX.ShowNotification("~r~Erreur: ID invalide")
+    end
+    -- Le serveur renvoie automatiquement la liste mise à jour après 100ms
+    cb('ok')
+end)
+
+RegisterNUICallback('demoteEmployee', function(data, cb)
+    TriggerServerEvent('myJobSystem:demoteEmployee', data.targetId, data.jobName)
+    -- Le serveur renvoie automatiquement la liste mise à jour après 100ms
+    cb('ok')
+end)
+
+RegisterNUICallback('fireEmployee', function(data, cb)
+    TriggerServerEvent('myJobSystem:fireEmployee', data.targetId, data.jobName)
+    -- Le serveur renvoie automatiquement la liste mise à jour après 100ms
+    cb('ok')
+end)
+
+-- Event pour recevoir les statistiques admin
+RegisterNetEvent('myJobSystem:receiveAdminStats')
+AddEventHandler('myJobSystem:receiveAdminStats', function(stats, jobsList)
+    print("^2[ADMIN MENU CLIENT]^7 Statistiques reçues du serveur")
+    print("^2[ADMIN MENU CLIENT]^7 Type de stats:", type(stats))
+    print("^2[ADMIN MENU CLIENT]^7 Type de jobsList:", type(jobsList))
+    
+    if stats then
+        print("^2[ADMIN MENU CLIENT]^7 Nombre de stats:", #stats)
+        local statsCount = 0
+        for k, v in pairs(stats) do
+            statsCount = statsCount + 1
+            print(string.format("^2[ADMIN MENU CLIENT]^7   Stat[%s]: label=%s, online=%d, offline=%d, total=%d", 
+                tostring(k), tostring(v.label or "N/A"), tonumber(v.online) or 0, tonumber(v.offline) or 0, tonumber(v.total) or 0))
+        end
+        print("^2[ADMIN MENU CLIENT]^7 Total de stats (pairs):", statsCount)
+    else
+        print("^1[ADMIN MENU CLIENT]^7 ERREUR: stats est nil!")
+    end
+    
+    if jobsList then
+        local jobsCount = 0
+        for k, v in pairs(jobsList) do
+            jobsCount = jobsCount + 1
+        end
+        print("^2[ADMIN MENU CLIENT]^7 Nombre de jobs:", jobsCount)
+    else
+        print("^1[ADMIN MENU CLIENT]^7 ERREUR: jobsList est nil!")
+    end
+    
+    OpenMenu('admin', {
+        stats = stats,
+        jobs = jobsList,
+        label = "Administration",
+        color = "#6366f1"
+    })
+end)
+
+-- Callback pour demander les stats d'un job spécifique
+RegisterNUICallback('adminGetJobStats', function(data, cb)
+    -- Pour l'instant, on peut juste fermer et rouvrir avec les stats
+    -- Ou implémenter une fonctionnalité plus avancée
+    cb('ok')
+end)
+
+-- Thread pour gérer la fermeture du menu avec ESC (mais pas pour le menu admin qui doit rester ouvert)
+Citizen.CreateThread(function()
+    while true do
+        Citizen.Wait(0)
+        
+        if isMenuOpen then
+            -- Désactiver les contrôles du jeu quand le menu est ouvert
+            DisableControlAction(0, 1, true) -- LookLeftRight
+            DisableControlAction(0, 2, true) -- LookUpDown
+            DisableControlAction(0, 24, true) -- Attack
+            DisableControlAction(0, 142, true) -- MeleeAttackAlternate
+            DisableControlAction(0, 106, true) -- VehicleMouseControlOverride
+            
+            -- Gérer la fermeture avec ESC (mais seulement si ce n'est pas le menu admin)
+            if IsControlJustReleased(0, 322) then -- ESC key
+                -- Vérifier quel menu est ouvert en envoyant un message au NUI
+                SendNUIMessage({ action = "checkMenuType" })
+                -- Le NUI répondra avec closeMenu si ce n'est pas le menu admin
+            end
+        else
+            Citizen.Wait(500)
+        end
+    end
 end)

@@ -13,6 +13,16 @@ function IsPlayerStaff()
     return false
 end
 
+-- Fonction pour vérifier si le joueur peut gérer les employés (grade >= bossGrade)
+function CanManageEmployees(jobName)
+    if IsPlayerStaff() then return true end
+    if not PlayerData.job or PlayerData.job.name ~= jobName then return false end
+    local jobConfig = Config.Jobs[jobName]
+    if not jobConfig or not jobConfig.bossGrade then return false end
+    local playerGrade = tonumber(PlayerData.job.grade) or 0
+    return playerGrade >= jobConfig.bossGrade
+end
+
 -- Fonction pour afficher le texte d'aide
 function ShowHelpText(text)
     -- Ancienne méthode native, on redirige vers le custom
