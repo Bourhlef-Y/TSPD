@@ -517,6 +517,52 @@ end)
 -- MENU ADMIN
 -- ============================================
 
+-- Récupère tous les joueurs (users) pour le dashboard admin
+local function GetAllPlayersForAdmin(playerSource, callback)
+    local _source = playerSource or source
+    local onlineIds = {}
+    local xPlayers = ESX.GetPlayers()
+    for _, playerId in ipairs(xPlayers) do
+        local xp = ESX.GetPlayerFromId(playerId)
+        if xp and xp.identifier then
+            onlineIds[xp.identifier] = true
+        end
+    end
+
+    exports.oxmysql:query('SELECT identifier, firstname, lastname, job, job_grade FROM users', {}, function(rows)
+        local players = {}
+        if not rows then
+            callback(players)
+            return
+        end
+        for _, row in ipairs(rows) do
+            local job = row.job or 'unemployed'
+            local grade = tonumber(row.job_grade) or 0
+            local name = (row.firstname or '') .. ' ' .. (row.lastname or '')
+            if name == ' ' or name == '' then
+                name = 'Joueur #' .. (row.identifier and row.identifier:sub(1, 8) or '?')
+            end
+            local jobLabel = (Config.Jobs[job] and Config.Jobs[job].label) or job
+            if job == 'unemployed' then jobLabel = 'Sans emploi' end
+            local gradeLabel = 'Grade ' .. grade
+            local jobData = ESX.Jobs[job]
+            if jobData and jobData.grades and jobData.grades[tostring(grade)] then
+                gradeLabel = jobData.grades[tostring(grade)].label or jobData.grades[tostring(grade)].name or gradeLabel
+            end
+            table.insert(players, {
+                identifier = row.identifier,
+                name = name:gsub('^%s+', ''):gsub('%s+$', ''),
+                job = job,
+                job_grade = grade,
+                jobLabel = jobLabel,
+                gradeLabel = gradeLabel,
+                online = onlineIds[row.identifier] == true
+            })
+        end
+        callback(players)
+    end)
+end
+
 -- Fonction helper pour récupérer les stats admin
 local function GetAdminStats(playerSource)
     local _source = playerSource or source
@@ -544,25 +590,57 @@ local function GetAdminStats(playerSource)
     
     print("^2[ADMIN MENU SERVER]^7 Début de la récupération des stats pour le joueur " .. tostring(_source))
     
-    -- Récupérer les statistiques de tous les jobs
     local stats = {}
     local jobsList = {}
-    local jobsProcessed = 0
-    local totalJobs = 0
-    
-    -- Compter le nombre total de jobs
-    for _ in pairs(Config.Jobs) do
-        totalJobs = totalJobs + 1
+    local jobsConfig = {}
+    local players = {}
+    local statsReady = false
+    local playersReady = false
+
+    jobsList['unemployed'] = {
+        label = 'Sans emploi',
+        color = '#6b7280',
+        grades = { ['0'] = 'Civil' }
+    }
+
+    for jobName, jobConfig in pairs(Config.Jobs) do
+        jobsConfig[jobName] = {
+            whitelisted = jobConfig.whitelisted or false,
+            recruiterGrade = jobConfig.recruiterGrade or 1,
+            bossGrade = jobConfig.bossGrade or 2
+        }
+        jobsList[jobName] = {
+            label = jobConfig.label,
+            color = jobConfig.color,
+            grades = {}
+        }
+        local jd = ESX.Jobs[jobName]
+        if jd and jd.grades then
+            for g, d in pairs(jd.grades) do
+                jobsList[jobName].grades[tostring(g)] = d.label or d.name or ('Grade ' .. g)
+            end
+        end
     end
     
-    print("^2[ADMIN MENU SERVER]^7 Nombre total de jobs à traiter:", totalJobs)
+    local jobsProcessed = 0
+    local totalJobs = 0
+    for _ in pairs(Config.Jobs) do totalJobs = totalJobs + 1 end
+    
+    local function trySend()
+        if not statsReady or not playersReady then return end
+        Citizen.SetTimeout(100, function()
+            TriggerClientEvent('myJobSystem:receiveAdminStats', _source, stats, jobsList, jobsConfig, players)
+        end)
+    end
+
+    GetAllPlayersForAdmin(_source, function(result)
+        players = result
+        playersReady = true
+        trySend()
+    end)
     
     for jobName, jobConfig in pairs(Config.Jobs) do
         local onlineCount = 0
-        
-        print(string.format("^3[ADMIN MENU SERVER]^7 Traitement du job: %s", jobName))
-        
-        -- Compter les joueurs en ligne
         local xPlayers = ESX.GetPlayers()
         for _, playerId in ipairs(xPlayers) do
             local xTarget = ESX.GetPlayerFromId(playerId)
@@ -571,20 +649,13 @@ local function GetAdminStats(playerSource)
             end
         end
         
-        print(string.format("^3[ADMIN MENU SERVER]^7 Job %s: %d joueurs en ligne", jobName, onlineCount))
-        
-        -- Compter les joueurs hors ligne depuis la base de données
         exports.oxmysql:query('SELECT COUNT(*) as count FROM users WHERE job = ?', {jobName}, function(result)
             jobsProcessed = jobsProcessed + 1
-            
             local offlineCount = 0
             if result and result[1] then
                 offlineCount = result[1].count - onlineCount
                 if offlineCount < 0 then offlineCount = 0 end
             end
-            
-            print(string.format("^3[ADMIN MENU SERVER]^7 Job %s traité: online=%d, offline=%d, total=%d", 
-                jobName, onlineCount, offlineCount, onlineCount + offlineCount))
             
             stats[jobName] = {
                 label = jobConfig.label,
@@ -593,28 +664,16 @@ local function GetAdminStats(playerSource)
                 total = onlineCount + offlineCount
             }
             
-            jobsList[jobName] = {
-                label = jobConfig.label,
-                color = jobConfig.color
-            }
-            
-            -- Envoyer les stats quand tous les jobs sont traités
             if jobsProcessed >= totalJobs then
-                print(string.format("^2[ADMIN MENU SERVER]^7 Tous les jobs traités (%d/%d)", jobsProcessed, totalJobs))
-                print("^2[ADMIN MENU SERVER]^7 Préparation de l'envoi des stats au client " .. tostring(_source))
-                print("^2[ADMIN MENU SERVER]^7 Nombre de stats à envoyer:", #stats)
-                local statsCount = 0
-                for k, v in pairs(stats) do
-                    statsCount = statsCount + 1
-                end
-                print("^2[ADMIN MENU SERVER]^7 Total de stats (pairs):", statsCount)
-                
-                Citizen.SetTimeout(100, function()
-                    print("^2[ADMIN MENU SERVER]^7 Envoi des stats au client " .. tostring(_source))
-                    TriggerClientEvent('myJobSystem:receiveAdminStats', _source, stats, jobsList)
-                end)
+                statsReady = true
+                trySend()
             end
         end)
+    end
+
+    if totalJobs == 0 then
+        statsReady = true
+        trySend()
     end
 end
 
@@ -622,6 +681,118 @@ end
 RegisterNetEvent('myJobSystem:getAdminStats')
 AddEventHandler('myJobSystem:getAdminStats', function()
     GetAdminStats(source)
+end)
+
+-- Event pour mettre à jour la configuration d'un job
+RegisterNetEvent('myJobSystem:updateJobConfig')
+AddEventHandler('myJobSystem:updateJobConfig', function(jobName, whitelisted, recruiterGrade, bossGrade)
+    local _source = source
+    local xPlayer = ESX.GetPlayerFromId(_source)
+    
+    if not xPlayer then
+        return
+    end
+    
+    -- Vérifier les permissions admin
+    local isAdmin = false
+    if Config.Admin.enabled then
+        for _, adminGroup in ipairs(Config.Admin.groups) do
+            if xPlayer.getGroup() == adminGroup then
+                isAdmin = true
+                break
+            end
+        end
+    end
+    
+    if not isAdmin then
+        TriggerClientEvent('esx:showNotification', _source, "~r~Vous n'avez pas les permissions")
+        return
+    end
+    
+    -- Vérifier que le job existe
+    if not Config.Jobs[jobName] then
+        TriggerClientEvent('esx:showNotification', _source, "~r~Job introuvable")
+        return
+    end
+    
+    -- Mettre à jour la configuration
+    Config.Jobs[jobName].whitelisted = whitelisted == true
+    Config.Jobs[jobName].recruiterGrade = tonumber(recruiterGrade) or 1
+    Config.Jobs[jobName].bossGrade = tonumber(bossGrade) or 2
+    
+    -- Log d'audit
+    print(string.format("^2[ADMIN]^7 %s a modifié la config du job %s: whitelisted=%s, recruiterGrade=%d, bossGrade=%d",
+        GetPlayerName(_source), jobName, tostring(whitelisted), Config.Jobs[jobName].recruiterGrade, Config.Jobs[jobName].bossGrade))
+    
+    TriggerClientEvent('esx:showNotification', _source, "~g~Configuration mise à jour")
+    
+    -- Renvoyer les stats mises à jour
+    Citizen.SetTimeout(200, function()
+        GetAdminStats(_source)
+    end)
+end)
+
+-- Event admin : modifier job + grade d'un joueur (dashboard)
+RegisterNetEvent('myJobSystem:adminSetPlayerJobGrade')
+AddEventHandler('myJobSystem:adminSetPlayerJobGrade', function(identifier, jobName, grade)
+    local _source = source
+    local xPlayer = ESX.GetPlayerFromId(_source)
+    if not xPlayer then return end
+
+    local isAdmin = false
+    if Config.Admin.enabled then
+        for _, g in ipairs(Config.Admin.groups) do
+            if xPlayer.getGroup() == g then isAdmin = true break end
+        end
+    end
+    if not isAdmin then
+        TriggerClientEvent('esx:showNotification', _source, "~r~Vous n'avez pas les permissions")
+        return
+    end
+
+    if type(identifier) ~= 'string' or identifier == '' then
+        TriggerClientEvent('esx:showNotification', _source, "~r~Joueur invalide")
+        return
+    end
+
+    grade = tonumber(grade)
+    if not grade or grade < 0 then grade = 0 end
+
+    local validJob = (jobName == 'unemployed') or (Config.Jobs[jobName] ~= nil)
+    if not validJob then
+        TriggerClientEvent('esx:showNotification', _source, "~r~Job invalide")
+        return
+    end
+
+    print(string.format("^2[ADMIN]^7 Mise à jour job/grade: identifier=%s, job=%s, grade=%d", identifier, jobName, grade))
+    
+    exports.oxmysql:query('UPDATE users SET job = ?, job_grade = ? WHERE identifier = ?', { jobName, grade, identifier }, function(result)
+        local affected = result and result.affectedRows or (result and 1 or 0)
+        print(string.format("^2[ADMIN]^7 Résultat UPDATE: affectedRows=%d", affected))
+        
+        if affected and affected > 0 then
+            -- Mettre à jour le joueur en ligne si connecté
+            local xPlayers = ESX.GetPlayers()
+            for _, pid in ipairs(xPlayers) do
+                local xp = ESX.GetPlayerFromId(pid)
+                if xp and xp.identifier == identifier then
+                    xp.setJob(jobName, grade)
+                    TriggerClientEvent('esx:showNotification', pid, "~y~Votre job/grade a été modifié par un administrateur")
+                    print(string.format("^2[ADMIN]^7 Joueur en ligne mis à jour: %s -> %s (grade %d)", GetPlayerName(pid), jobName, grade))
+                    break
+                end
+            end
+            TriggerClientEvent('esx:showNotification', _source, "~g~Job/grade mis à jour")
+        else
+            TriggerClientEvent('esx:showNotification', _source, "~r~Joueur introuvable")
+            print(string.format("^1[ADMIN]^7 Erreur: Aucune ligne affectée pour identifier=%s", identifier))
+        end
+
+        -- Rafraîchir la liste des joueurs
+        GetAllPlayersForAdmin(_source, function(players)
+            TriggerClientEvent('myJobSystem:adminPlayersUpdated', _source, players)
+        end)
+    end)
 end)
 
 -- ============================================
@@ -666,37 +837,74 @@ RegisterCommand('reloadjobs', function(source, args, rawCommand)
         end
     end
 
+    print("^2[RELOADJOBS]^7 Début du rechargement des jobs depuis la base de données...")
+
     exports.oxmysql:query('SELECT * FROM jobs', {}, function(jobs)
-        if not jobs then
-            print("^1[ERREUR]^7 Impossible de charger les jobs depuis la base de données")
+        if not jobs or #jobs == 0 then
+            print("^1[ERREUR RELOADJOBS]^7 Impossible de charger les jobs depuis la base de données ou aucun job trouvé")
+            if source ~= 0 then
+                TriggerClientEvent('esx:showNotification', source, "~r~Erreur: Aucun job trouvé")
+            end
             return
         end
 
+        print(string.format("^2[RELOADJOBS]^7 %d jobs trouvés dans la base de données", #jobs))
+
+        -- Réinitialiser ESX.Jobs
+        ESX.Jobs = {}
+
+        -- Charger tous les jobs
         for _, job in ipairs(jobs) do
             ESX.Jobs[job.name] = {
                 label = job.label,
                 grades = {}
             }
+            print(string.format("^3[RELOADJOBS]^7 Job chargé: %s (%s)", job.name, job.label))
         end
 
         exports.oxmysql:query('SELECT * FROM job_grades', {}, function(grades)
-            if not grades then
-                print("^1[ERREUR]^7 Impossible de charger les grades depuis la base de données")
+            if not grades or #grades == 0 then
+                print("^1[ERREUR RELOADJOBS]^7 Impossible de charger les grades depuis la base de données ou aucun grade trouvé")
+                if source ~= 0 then
+                    TriggerClientEvent('esx:showNotification', source, "~r~Erreur: Aucun grade trouvé")
+                end
                 return
             end
 
+            print(string.format("^2[RELOADJOBS]^7 %d grades trouvés dans la base de données", #grades))
+
+            -- Charger tous les grades
+            local gradesLoaded = 0
             for _, grade in ipairs(grades) do
                 if ESX.Jobs[grade.job_name] then
-                    ESX.Jobs[grade.job_name].grades[grade.grade] = {
+                    ESX.Jobs[grade.job_name].grades[tostring(grade.grade)] = {
                         label = grade.label,
                         salary = grade.salary
                     }
+                    gradesLoaded = gradesLoaded + 1
+                else
+                    print(string.format("^3[RELOADJOBS]^7 Avertissement: Grade pour job inexistant '%s' ignoré", grade.job_name))
                 end
             end
 
-            print('^2[JOBS]^7 Jobs rechargés depuis la database')
+            print(string.format("^2[RELOADJOBS]^7 %d grades chargés avec succès", gradesLoaded))
+
+            -- Notifier tous les joueurs connectés pour qu'ils rechargent leurs données
+            local xPlayers = ESX.GetPlayers()
+            for _, playerId in ipairs(xPlayers) do
+                local xPlayer = ESX.GetPlayerFromId(playerId)
+                if xPlayer then
+                    -- Forcer la mise à jour des données du joueur
+                    xPlayer = ESX.GetPlayerFromId(playerId)
+                    TriggerClientEvent('esx:showNotification', playerId, "~y~Jobs rechargés par un administrateur")
+                end
+            end
+
+            print('^2[RELOADJOBS]^7 Jobs rechargés depuis la database avec succès')
             if source ~= 0 then
-                TriggerClientEvent('esx:showNotification', source, "~g~Jobs rechargés")
+                TriggerClientEvent('esx:showNotification', source, "~g~Jobs rechargés (" .. #jobs .. " jobs, " .. gradesLoaded .. " grades)")
+            else
+                print(string.format("^2[RELOADJOBS]^7 Rechargement terminé: %d jobs, %d grades", #jobs, gradesLoaded))
             end
         end)
     end)

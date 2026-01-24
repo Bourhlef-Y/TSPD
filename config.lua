@@ -334,15 +334,15 @@ Config.Jobs = {
         -- Format recommandé: PNG, JPG ou SVG (24x24px ou plus, sera redimensionné automatiquement)
         -- Exemple: gradeImages = {[0] = "grades/police_grade_0.png", [1] = "grades/police_grade_1.png"}
         gradeImages = {
-            [0] = "grades/police/egpx.png",
-            [1] = "grades/police/gpxstg.png",
-            [2] = "grades/police/gpx.png",
-            [3] = "grades/police/brgch.png",
-            [4] = "grades/police/mjr.png",
-            [5] = "grades/police/ltn.png",
-            [6] = "grades/police/cpt.png",
-            [7] = "grades/police/cdt.png",
-            [8] = "grades/police/com.png",
+            [0] = "grades/police/1.egpx.png",
+            [1] = "grades/police/2.gpxstg.png",
+            [2] = "grades/police/3.gpx.png",
+            [3] = "grades/police/4.brgch.png",
+            [4] = "grades/police/5.mjr.png",
+            [5] = "grades/police/6.ltn.png",
+            [6] = "grades/police/7.cpt.png",
+            [7] = "grades/police/8.cdt.png",
+            [8] = "grades/police/9.com.png",
         }
     },
 

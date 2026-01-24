@@ -790,6 +790,8 @@ end)
 RegisterNUICallback('closeMenu', function(data, cb)
     SetNuiFocus(false, false)
     isMenuOpen = false
+    -- Envoyer un message au NUI pour fermer le menu
+    SendNUIMessage({ action = "closeMenu" })
     cb('ok')
 end)
 
@@ -861,39 +863,30 @@ RegisterNUICallback('fireEmployee', function(data, cb)
     cb('ok')
 end)
 
--- Event pour recevoir les statistiques admin
+RegisterNUICallback('adminSetPlayerJobGrade', function(data, cb)
+    if not data or not data.identifier or not data.jobName then
+        cb('ok')
+        return
+    end
+    TriggerServerEvent('myJobSystem:adminSetPlayerJobGrade', data.identifier, data.jobName, data.grade or 0)
+    cb('ok')
+end)
+
+RegisterNetEvent('myJobSystem:adminPlayersUpdated')
+AddEventHandler('myJobSystem:adminPlayersUpdated', function(players)
+    SendNUIMessage({ action = 'updateAdminPlayers', players = players or {} })
+end)
+
+-- Event pour recevoir les statistiques admin + joueurs (dashboard)
 RegisterNetEvent('myJobSystem:receiveAdminStats')
-AddEventHandler('myJobSystem:receiveAdminStats', function(stats, jobsList)
+AddEventHandler('myJobSystem:receiveAdminStats', function(stats, jobsList, jobsConfig, players)
     print("^2[ADMIN MENU CLIENT]^7 Statistiques reçues du serveur")
-    print("^2[ADMIN MENU CLIENT]^7 Type de stats:", type(stats))
-    print("^2[ADMIN MENU CLIENT]^7 Type de jobsList:", type(jobsList))
-    
-    if stats then
-        print("^2[ADMIN MENU CLIENT]^7 Nombre de stats:", #stats)
-        local statsCount = 0
-        for k, v in pairs(stats) do
-            statsCount = statsCount + 1
-            print(string.format("^2[ADMIN MENU CLIENT]^7   Stat[%s]: label=%s, online=%d, offline=%d, total=%d", 
-                tostring(k), tostring(v.label or "N/A"), tonumber(v.online) or 0, tonumber(v.offline) or 0, tonumber(v.total) or 0))
-        end
-        print("^2[ADMIN MENU CLIENT]^7 Total de stats (pairs):", statsCount)
-    else
-        print("^1[ADMIN MENU CLIENT]^7 ERREUR: stats est nil!")
-    end
-    
-    if jobsList then
-        local jobsCount = 0
-        for k, v in pairs(jobsList) do
-            jobsCount = jobsCount + 1
-        end
-        print("^2[ADMIN MENU CLIENT]^7 Nombre de jobs:", jobsCount)
-    else
-        print("^1[ADMIN MENU CLIENT]^7 ERREUR: jobsList est nil!")
-    end
     
     OpenMenu('admin', {
         stats = stats,
         jobs = jobsList,
+        jobsConfig = jobsConfig or {},
+        players = players or {},
         label = "Administration",
         color = "#6366f1"
     })
@@ -903,6 +896,12 @@ end)
 RegisterNUICallback('adminGetJobStats', function(data, cb)
     -- Pour l'instant, on peut juste fermer et rouvrir avec les stats
     -- Ou implémenter une fonctionnalité plus avancée
+    cb('ok')
+end)
+
+-- Callback pour mettre à jour la configuration d'un job
+RegisterNUICallback('updateJobConfig', function(data, cb)
+    TriggerServerEvent('myJobSystem:updateJobConfig', data.jobName, data.whitelisted, data.recruiterGrade, data.bossGrade)
     cb('ok')
 end)
 

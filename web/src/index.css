@@ -12,7 +12,8 @@ html, body {
   height: 100vh;
   margin: 0;
   padding: 0;
-  background-color: transparent;
+  background-color: transparent !important;
+  background: transparent !important;
   overflow: hidden;
   position: fixed;
   top: 0;
@@ -26,7 +27,8 @@ html, body {
   height: 100vh;
   margin: 0;
   padding: 0;
-  background-color: transparent;
+  background-color: transparent !important;
+  background: transparent !important;
   overflow: hidden;
   position: fixed;
   top: 0;
@@ -233,11 +235,76 @@ html, body {
 }
 
 .animate-menu-enter {
-    animation: menuCardEnter 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
+    animation: menuEnter 0.3s ease-out forwards; /* 'forwards' keeps the end state */
+  }
 
 .animate-menu-exit {
     animation: menuCardExit 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+
+@keyframes menuEnter {
+    from { opacity: 0; transform: scale(0.95); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
+/* Menu admin type tablette */
+.admin-tablet-overlay {
+    backdrop-filter: blur(4px);
+}
+
+.admin-tablet {
+    width: 100%;
+    max-width: 720px;
+    height: 85vh;
+    max-height: 720px;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+}
+
+/* Styles pour les tables */
+.admin-table {
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.admin-table th {
+    background-color: rgba(39, 39, 42, 0.5);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.admin-table td {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.admin-table tr:hover {
+    background-color: rgba(39, 39, 42, 0.3);
+}
+
+/* Styles pour les inputs dans le menu admin */
+.admin-input {
+    background-color: rgba(39, 39, 42, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: white;
+    transition: border-color 0.2s;
+}
+
+.admin-input:focus {
+    outline: none;
+    border-color: rgba(255, 255, 255, 0.3);
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.1);
+}
+
+.admin-select {
+    background-color: rgba(39, 39, 42, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: white;
+    transition: border-color 0.2s;
+}
+
+.admin-select:focus {
+    outline: none;
+    border-color: rgba(255, 255, 255, 0.3);
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.1);
 }
 
 /* Animation en cascade pour les items de liste */
